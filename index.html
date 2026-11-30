@@ -341,6 +341,7 @@
         <button class="tuile" data-admin="1" onclick="showView('chauffeurs')"><span class="ic">👥</span><span class="nom">Chauffeurs</span><span class="info" id="tuileChauffeurs"></span></button>
         <button class="tuile" data-admin="1" onclick="showView('camions')"><span class="ic">🚛</span><span class="nom">Camions</span><span class="info" id="tuileCamions"></span></button>
         <button class="tuile" data-admin="1" onclick="showView('centrales')"><span class="ic">🏭</span><span class="nom">Centrales</span><span class="info" id="tuileCentrales"></span></button>
+        <button class="tuile" data-admin="1" id="tuileSauvegardeBtn" onclick="sauvegarderTout()"><span class="ic">💾</span><span class="nom">Sauvegarde</span><span class="info" id="tuileSauvegarde"></span></button>
       </div>
       <!-- Chauffeur : planning envoyé par le bureau (aujourd'hui et demain) -->
       <div class="card hidden" id="planCard" style="max-width:none;margin-bottom:16px">
@@ -720,7 +721,7 @@
 <script>
 // ── Version ──────────────────────────────────────────────────────────────────
 // ⚠️ Changer ce numéro à chaque modification du code
-var APP_VERSION = '0.55';
+var APP_VERSION = '0.56';
 
 // ── Firebase ─────────────────────────────────────────────────────────────────
 // Même projet Firebase que Suivi Parc et Carburant, mais toutes les données
@@ -1159,6 +1160,44 @@ function showView(v) {
   window.scrollTo(0, 0);
 }
 // Petits chiffres sous chaque tuile de l'accueil administrateur
+// ── Sauvegarde complète (administrateur) : toutes les données dans un fichier sur l'ordinateur ──
+var NOEUDS_SAUVEGARDE = ['users', 'uids', 'reglages', 'camions', 'centrales', 'docsChauffeurs', 'docsFichiers', 'affectations', 'historiqueCamions',
+  'tours', 'bl', 'lv', 'finJournee', 'journeeEnCours', 'annuaire', 'planning', 'planningEnvoi', 'tarifs', 'mesJournees', 'kilometrages', 'prixManuels'];
+var NOEUDS_CARBU = ['pleins', 'photos', 'photos2'];
+var derniereSauvegarde = null, sauvegardeEnCours = false;
+function majTuileSauvegarde() {
+  var el = $('tuileSauvegarde'); if (!el) return;
+  db.ref(ROOT + '/reglages/derniereSauvegarde').once('value').then(function(s) {
+    derniereSauvegarde = s.val();
+    var j = derniereSauvegarde && derniereSauvegarde.le ? Math.floor((Date.now() - derniereSauvegarde.le) / 864e5) : null;
+    el.textContent = j == null ? 'Jamais faite' : j === 0 ? "Faite aujourd'hui" : 'Il y a ' + j + ' jour' + (j > 1 ? 's' : '');
+    el.classList.toggle('alerte', j == null || j >= 7);
+  }).catch(function() {});
+}
+function sauvegarderTout() {
+  if (!can('admin') || sauvegardeEnCours) return;
+  sauvegardeEnCours = true;
+  var info = $('tuileSauvegarde'); info.textContent = '⏳ Préparation…'; info.classList.remove('alerte');
+  // Même forme que la base : le fichier se réimporte tel quel (console Firebase → Importer JSON à la racine)
+  var res = { bons: {}, carburant: {} }, erreurs = [];
+  var lire = function(chemin, cible, cle) {
+    return db.ref(chemin).once('value').then(function(s) { if (s.val() != null) cible[cle] = s.val(); }, function() { erreurs.push(chemin); });
+  };
+  Promise.all(NOEUDS_SAUVEGARDE.map(function(n) { return lire(ROOT + '/' + n, res.bons, n); })
+    .concat(NOEUDS_CARBU.map(function(n) { return lire(CARBU + '/' + n, res.carburant, n); })))
+  .then(function() {
+    var blob = new Blob([JSON.stringify(res)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = 'sauvegarde-bons-chauffeur_' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+    var mo = (blob.size / 1048576).toFixed(1).replace('.', ',');
+    return db.ref(ROOT + '/reglages/derniereSauvegarde').set({ le: Date.now(), par: me.nom, taille: blob.size }).then(function() {
+      showToast(erreurs.length ? '⚠️ Sauvegarde téléchargée (' + mo + ' Mo) — parties non lues : ' + erreurs.join(', ') : '✅ Sauvegarde téléchargée (' + mo + ' Mo) — gardez ce fichier en lieu sûr', !erreurs.length);
+    });
+  }).catch(function(e) { showToast('Erreur de sauvegarde : ' + e.message); })
+    .then(function() { sauvegardeEnCours = false; majTuileSauvegarde(); });
+}
 function majTuiles() {
   if (!can('journees')) return;
   var aSaisir = 0, enCours = 0;
@@ -1172,6 +1211,7 @@ function majTuiles() {
   $('tuileJournees').classList.toggle('alerte', aSaisir > 0);
   majTuilePlanning();
   if (!can('admin')) return;
+  majTuileSauvegarde();
   var nbCh = Object.values(allUsers).filter(function(u) { return u.role === 'chauffeur' && u.actif !== false; }).length;
   $('tuileChauffeurs').textContent = nbCh + ' chauffeur' + (nbCh > 1 ? 's' : '') + ' actif' + (nbCh > 1 ? 's' : '');
   var cams = Object.values(allCamions), pris = cams.filter(function(c) { return affectations[c.plaque]; }).length;
