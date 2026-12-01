@@ -593,7 +593,9 @@
         <div class="field"><label>Plaque d'immatriculation *</label><input id="tPlaque" class="plate-input" autocomplete="off" placeholder="AB-123-CD"></div>
         <div class="field"><label>Type</label><select id="tType"></select></div>
         <div class="field"><label>Marque / modèle</label><input id="tModele" autocomplete="off" placeholder="Ex : Mercedes Arocs"></div>
-        <div class="field"><label>N° de parc</label><input id="tParc" autocomplete="off" placeholder="Ex : T12"></div>
+        <div class="field"><label>Contrôle technique</label><input id="tCT" type="date"></div>
+        <div class="field"><label>Limiteur de vitesse</label><input id="tLim" type="date"></div>
+        <div class="field"><label>Chronotachygraphe</label><input id="tChrono" type="date"></div>
         <button class="btn btn-primary" onclick="addCamion()">Ajouter le camion</button>
       </div>
       <div class="summary" id="camionsCount"></div>
@@ -700,6 +702,20 @@
   </div>
 </div>
 
+<!-- Administrateur : dates du camion (contrôle technique, limiteur, chronotachygraphe) -->
+<div class="dlg-bg hidden" id="camDatesBg">
+  <div class="dlg" role="dialog" aria-modal="true">
+    <div class="dlg-titre" id="camDatesTitre">📅 Dates du camion</div>
+    <div class="field"><label>Contrôle technique</label><input id="cdCT" type="date"></div>
+    <div class="field"><label>Limiteur de vitesse</label><input id="cdLim" type="date"></div>
+    <div class="field"><label>Chronotachygraphe</label><input id="cdChrono" type="date"></div>
+    <div class="dlg-btns">
+      <button class="btn btn-secondary" onclick="fermerDatesCamion()">Annuler</button>
+      <button class="btn btn-primary" onclick="enregistrerDatesCamion()">Enregistrer</button>
+    </div>
+  </div>
+</div>
+
 <input type="file" id="blPhoto" accept="image/*" capture="environment" class="hidden" onchange="onPhotoBL(this)">
 <input type="file" id="blGalerie" accept="image/*" class="hidden" onchange="onPhotoBL(this)">
 <div class="modal-bg hidden" id="photoModal" onclick="closePhoto()">
@@ -721,7 +737,7 @@
 <script>
 // ── Version ──────────────────────────────────────────────────────────────────
 // ⚠️ Changer ce numéro à chaque modification du code
-var APP_VERSION = '0.56';
+var APP_VERSION = '0.57';
 
 // ── Firebase ─────────────────────────────────────────────────────────────────
 // Même projet Firebase que Suivi Parc et Carburant, mais toutes les données
@@ -800,7 +816,7 @@ function byNom(a, b) { return a.nom.localeCompare(b.nom); }
 function pad2(n) { return String(n).padStart(2, '0'); }
 function todayStr() { var d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
 function heure(ts) { return new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
-function descCamion(c) { return [c.type, c.modele, c.parc ? 'n° ' + c.parc : ''].filter(Boolean).join(' — '); }
+function descCamion(c) { return [c.type, c.modele].filter(Boolean).join(' — '); }
 
 // Fenêtres de confirmation / saisie propres à l'appli : confirm() et prompt()
 // du navigateur sont bloqués dans certains navigateurs intégrés.
@@ -3232,7 +3248,7 @@ function ouvrirLignePlan(cid) {
   var cams = Object.values(allCamions).filter(function(c) { return c.actif !== false || (cv && cv.plaque === c.plaque); })
     .sort(function(a, b) { return a.plaque.localeCompare(b.plaque); });
   $('pCamion').innerHTML = '<option value="">— Choisir le camion —</option>' + cams.map(function(c) {
-    return '<option value="' + escHtml(c.plaque) + '">' + escHtml(c.plaque) + (c.parc ? ' (' + escHtml(c.parc) + ')' : '') + (c.type ? ' — ' + escHtml(c.type) : '') +
+    return '<option value="' + escHtml(c.plaque) + '">' + escHtml(c.plaque) + (c.type ? ' — ' + escHtml(c.type) : '') +
       (pris[c.plaque] ? ' — déjà pour ' + escHtml(pris[c.plaque]) : '') + '</option>';
   }).join('');
   $('pCentrale').value = cv ? cv.centrale || '' : '';
@@ -3904,14 +3920,14 @@ function renderCamions() {
     return '<div class="item' + (c.actif === false ? ' off' : '') + '"><div class="item-head"><div>' +
         '<span class="plaque">' + p + '</span>' +
         (c.modele ? '<div class="item-sub" style="margin-top:6px"><b>' + escHtml(c.modele) + '</b></div>' : '') +
-        (c.parc ? '<div class="item-sub">N° de parc : <b>' + escHtml(c.parc) + '</b></div>' : '') +
+        DATES_CAMION.map(function(d) { return c[d.k] ? ligneDateCamion(d.lib, c[d.k]) : ''; }).join('') +
         (affectations[c.plaque] ? '<div class="item-sub" style="color:var(--ok)">👤 Pris aujourd\'hui par <b style="color:var(--ok)">' + escHtml(affectations[c.plaque].chauffeurNom) + '</b> à ' + heure(affectations[c.plaque].ts) + '</div>' : '') + '</div>' +
       '<div style="text-align:right"><span class="tag type">' + escHtml(c.type || 'Autre') + '</span>' +
         (c.actif === false ? '<br><span class="tag off" style="margin-top:4px">Hors service</span>' : '') + '</div></div>' +
       '<div class="item-actions">' +
         '<button class="btn btn-secondary btn-small" onclick="editCamion(\'' + pJs + '\', \'modele\')">✏️ Marque / modèle</button>' +
         '<button class="btn btn-secondary btn-small" onclick="editCamion(\'' + pJs + '\', \'type\')">🏷️ Type</button>' +
-        '<button class="btn btn-secondary btn-small" onclick="editCamion(\'' + pJs + '\', \'parc\')">#️⃣ N° de parc</button>' +
+        '<button class="btn btn-secondary btn-small" onclick="ouvrirDatesCamion(\'' + pJs + '\')">📅 Dates</button>' +
         '<button class="btn btn-secondary btn-small" onclick="toggleCamion(\'' + pJs + '\')">' + (c.actif === false ? '✅ Remettre en service' : '⏸️ Hors service') + '</button>' +
         '<button class="btn btn-secondary btn-small" onclick="ouvrirDocs(\'camion_' + pJs + '\')">📁 Documents' + resumeDocs(cleDocsCamion(c.plaque)) + '</button>' +
         '<button class="btn btn-danger btn-small" onclick="deleteCamion(\'' + pJs + '\')">🗑️</button>' +
@@ -3924,10 +3940,10 @@ function addCamion() {
   if (!plaque) { showToast("Indiquez la plaque d'immatriculation"); $('tPlaque').focus(); return; }
   if (allCamions[plaque]) { showToast('Ce camion existe déjà'); $('tPlaque').focus(); return; }
   db.ref(ROOT + '/camions/' + plaque).set({
-    plaque: plaque, type: $('tType').value, modele: $('tModele').value.trim(), parc: $('tParc').value.trim(), actif: true, createdAt: Date.now()
+    plaque: plaque, type: $('tType').value, modele: $('tModele').value.trim(), ct: $('tCT').value || null, limiteur: $('tLim').value || null, chrono: $('tChrono').value || null, actif: true, createdAt: Date.now()
   }).then(function() {
     showToast('✅ Camion ' + plaque + ' ajouté', true);
-    $('tPlaque').value = ''; $('tModele').value = ''; $('tParc').value = ''; $('tType').value = TYPES_CAMION[0];
+    $('tPlaque').value = ''; $('tModele').value = ''; $('tCT').value = ''; $('tLim').value = ''; $('tChrono').value = ''; $('tType').value = TYPES_CAMION[0];
   }).catch(function(e) { showToast('Erreur : ' + e.message); });
 }
 
@@ -3939,8 +3955,31 @@ function editCamion(plaque, champ) {
   if (champ === 'type') {
     dialogue('Type du camion ' + plaque + ' :', { choix: TYPES_CAMION, valeur: c.type, ok: 'Enregistrer' }, function(v) { if (v !== null) maj(v); });
   } else {
-    demander((champ === 'parc' ? 'N° de parc' : 'Marque / modèle') + ' du camion ' + plaque + ' :', c[champ] || '', function(v) { maj(v.trim()); });
+    demander('Marque / modèle du camion ' + plaque + ' :', c[champ] || '', function(v) { maj(v.trim()); });
   }
+}
+
+// Dates du camion (AAAA-MM-JJ en base, affichées JJ/MM/AAAA) ; orange à moins d'un mois, rouge une fois dépassées
+var DATES_CAMION = [{ k: 'ct', lib: 'Contrôle technique', id: 'cdCT' }, { k: 'limiteur', lib: 'Limiteur de vitesse', id: 'cdLim' }, { k: 'chrono', lib: 'Chronotachygraphe', id: 'cdChrono' }];
+function ligneDateCamion(lib, d) {
+  var e = etatExpiration(d), f = new Date(d + 'T12:00:00').toLocaleDateString('fr-FR');
+  return '<div class="item-sub exp-' + e + '">' + (e === 'passe' ? '⛔ ' : e === 'bientot' ? '⚠️ ' : '') + lib + ' : <b>' + f + '</b></div>';
+}
+var camDates = null;
+function ouvrirDatesCamion(plaque) {
+  var c = allCamions[plaque]; if (!c || !can('admin')) return;
+  camDates = plaque;
+  $('camDatesTitre').textContent = '📅 Dates du camion ' + plaque;
+  DATES_CAMION.forEach(function(d) { $(d.id).value = c[d.k] || ''; });
+  $('camDatesBg').classList.remove('hidden');
+}
+function fermerDatesCamion() { camDates = null; $('camDatesBg').classList.add('hidden'); }
+function enregistrerDatesCamion() {
+  var plaque = camDates; if (!plaque) return;
+  var u = {};
+  DATES_CAMION.forEach(function(d) { u[ROOT + '/camions/' + plaque + '/' + d.k] = $(d.id).value || null; });
+  db.ref().update(u).then(function() { showToast('✅ Dates du camion ' + plaque + ' enregistrées', true); fermerDatesCamion(); })
+    .catch(function(e) { showToast('Erreur : ' + e.message); });
 }
 
 function toggleCamion(plaque) {
